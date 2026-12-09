@@ -20,6 +20,12 @@ git init -q "$partial"
 git -C "$partial" fetch -q --depth 1 --no-tags --no-write-fetch-head -- \
   "$repository" refs/heads/main:refs/geonemo/cugeo
 git -C "$partial" -c core.hooksPath=/dev/null checkout -q --detach refs/geonemo/cugeo
-mv -T -n -- "$partial" "$destination"
-[ ! -d "$partial" ] || { echo "fetch-cugeo: $destination was created during fetch" >&2; exit 2; }
+# BSD mv has no -T: if $destination appeared as a directory, mv nests $partial inside it.
+mv -n -- "$partial" "$destination" || : # GNU mv fails if a file appeared; checked below
+nested=$destination/${partial##*/}
+if [ -e "$partial" ] || [ -e "$nested" ]; then
+  [ -e "$partial" ] || partial=$nested # the EXIT trap removes it where mv left it
+  echo "fetch-cugeo: $destination was created during fetch" >&2
+  exit 2
+fi
 printf 'Checked out cuGeo %s at %s\n' "$(git -C "$destination" rev-parse HEAD)" "$destination"
