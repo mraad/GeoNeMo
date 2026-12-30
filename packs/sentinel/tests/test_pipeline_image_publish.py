@@ -8,13 +8,15 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "packs/sentinel/ci/publish-pipeline-image.sh"
 DIGEST = "sha256:" + "a" * 64
+
+
+@pytest.fixture
+def builder(ci_file):
+    return ci_file("packs/sentinel/ci/pipeline-builder.sh")
 
 
 @pytest.mark.parametrize(
@@ -28,13 +30,14 @@ DIGEST = "sha256:" + "a" * 64
     ],
 )
 def test_publish_only_tested_protected_image(
-    tmp_path, branch, protected, available, digest, success,
+    tmp_path, builder, ci_file, branch, protected, available, digest, success,
 ):
+    script = ci_file("packs/sentinel/ci/publish-pipeline-image.sh")
     # The script sources its helpers relative to the repository root: the runner check
     # beside it in packs/sentinel/ci/ and the image lease helpers in ci/server/.
     sentinel = tmp_path / "packs/sentinel/ci"
     sentinel.mkdir(parents=True)
-    shutil.copyfile(SCRIPT.with_name("pipeline-builder.sh"), sentinel / "pipeline-builder.sh")
+    shutil.copyfile(builder, sentinel / "pipeline-builder.sh")
     ci = tmp_path / "ci/server"
     ci.mkdir(parents=True)
     (ci / "image-control.sh").write_text("exit 0\n")
@@ -54,7 +57,7 @@ ci_image_promote() { echo "$1" > promoted; ci_release_digest="$ACTUAL_DIGEST"; }
         f"GEONEMO_PIPELINE_CACHE_REF=registry.test/ci-cache-protected/pipeline:content-{'c' * 64}\n"
     )
     result = subprocess.run(
-        ["sh", str(SCRIPT)], cwd=tmp_path, capture_output=True, text=True, check=False,
+        ["sh", str(script)], cwd=tmp_path, capture_output=True, text=True, check=False,
         env={
             **os.environ,
             "CI_COMMIT_BRANCH": branch, "CI_DEFAULT_BRANCH": "main",
@@ -72,10 +75,10 @@ ci_image_promote() { echo "$1" > promoted; ci_release_digest="$ACTUAL_DIGEST"; }
 
 
 @pytest.mark.parametrize("runner", ["", "1382080", "1382079"])
-def test_unadmitted_runner_cannot_contact_docker(tmp_path, runner):
+def test_unadmitted_runner_cannot_contact_docker(tmp_path, runner, builder):
     result = subprocess.run(
         ["sh", "-c", '. "$1"; touch contacted', "fixture",
-         str(SCRIPT.with_name("pipeline-builder.sh"))],
+         str(builder)],
         cwd=tmp_path, capture_output=True, text=True, check=False,
         env={**os.environ, "CI_RUNNER_ID": runner},
     )
@@ -83,10 +86,10 @@ def test_unadmitted_runner_cannot_contact_docker(tmp_path, runner):
     assert not (tmp_path / "contacted").exists()
 
 
-def test_admitted_runner_uses_only_its_local_socket():
+def test_admitted_runner_uses_only_its_local_socket(builder):
     result = subprocess.run(
         ["sh", "-c", '. "$1"; printf "%s|%s" "$DOCKER_HOST" "${DOCKER_CONTEXT-unset}"',
-         "fixture", str(SCRIPT.with_name("pipeline-builder.sh"))],
+         "fixture", str(builder)],
         capture_output=True, text=True, check=True,
         env={
             **os.environ, "CI_RUNNER_ID": "1382093",

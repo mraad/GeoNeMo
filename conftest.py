@@ -27,6 +27,20 @@ def pytest_collect_directory(path, parent):
     return None
 
 
+@pytest.fixture
+def ci_file(pytestconfig):
+    """Skip only checks that need CI files absent from this checkout."""
+    def require(relative_path):
+        path = pytestconfig.rootpath / relative_path
+        try:
+            path.stat()
+        except FileNotFoundError:
+            pytest.skip(f"CI file absent from checkout: {relative_path}")
+        return path
+
+    return require
+
+
 @pytest.fixture(autouse=True)
 def isolated_functional_access(monkeypatch, request):
     if request.module.__name__ != "test_private_access":

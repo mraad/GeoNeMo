@@ -137,10 +137,14 @@ def test_backing_images_are_explicitly_versioned() -> None:
     assert "postgresql-16=16.15-1.pgdg12+2" in postgres_dockerfile
     assert "postgresql-client-16=16.15-1.pgdg12+2" in postgres_dockerfile
     assert "postgresql-16-pgvector" not in postgres_dockerfile
+
+
+def test_ci_resolves_the_pinned_postgres_base(ci_file) -> None:
+    postgres_dockerfile = (ROOT / "deploy/images/postgres/Dockerfile").read_text()
     default_base = re.search(
         r"^ARG GEONEMO_POSTGRES_BASE_IMAGE=(.+)$", postgres_dockerfile, re.M
     ).group(1)
-    image_builder = (ROOT / "ci/server/build-smoke-images.sh").read_text()
+    image_builder = ci_file("ci/server/build-smoke-images.sh").read_text()
     assert f"resolve_base {default_base}\npostgres_base=$resolved_base" in image_builder
     assert '--build-arg "GEONEMO_POSTGRES_BASE_IMAGE=$postgres_base"' in image_builder
 
@@ -381,16 +385,19 @@ def test_runtime_image_is_cpu_first_and_non_root() -> None:
 def test_runtime_consumes_the_exact_tested_monorepo_skills_catalog() -> None:
     dockerfile = (ROOT / "deploy/images/server.Dockerfile").read_text(encoding="utf-8")
     compose = _compose()
-    script = (ROOT / "ci/server/build-smoke-images.sh").read_text()
     assert "COPY core/mcp/src/geonemo/mcp/_skills ./skills" in dockerfile
     assert "GEONEMO_MCP_SKILLS_ROOT=/app/skills" in dockerfile
     assert "GEONEMO_SKILLS_CATALOG_IMAGE" not in dockerfile
     build_arguments = compose["services"]["services-api"]["build"]["args"]
     assert "GEONEMO_SKILLS_CATALOG_IMAGE" not in build_arguments
+    assert not (ROOT / "core" / "mcp_server" / "skills").exists()
+
+
+def test_ci_installs_the_tested_catalog_before_building_services(ci_file) -> None:
+    script = ci_file("ci/server/build-smoke-images.sh").read_text()
     assert "--install-tested-catalog core/mcp/src/geonemo/mcp/_skills" in script
     assert script.index("--install-tested-catalog") < script.index("ci_image_build services")
     assert "--input core " in script
-    assert not (ROOT / "core" / "mcp_server" / "skills").exists()
 
 
 # /app/extensions in the server image before the manifest was split by part (P68), file name
@@ -725,11 +732,47 @@ def test_retention_is_explicit_in_config_and_compose() -> None:
         assert variable in compose_text
 
 
-def test_ci_has_quality_gates_and_main_only_deployment() -> None:
-    pipeline = yaml.safe_load(
-        (ROOT / "ci/server/.gitlab-ci.yml").read_text(encoding="utf-8")
+def test_disposable_compose_is_isolated_and_uses_the_gateway_poc() -> None:
+    compose_text = _stack_text()
+    assert "LITELLM_SALT_KEY" not in compose_text
+    assert "minio" not in compose_text.lower()
+    ci_compose = yaml.safe_load((ROOT / "deploy/disposable/compose.yml").read_text())
+    assert set(ci_compose["volumes"]) == {
+        "postgres_data",
+        "phoenix_data",
+        "services_state",
+        "collection_assets",
+        "health_data",
+        "gkb_data",
+        "media_data",
+        "nemo_jobs_data",
+        "gateway_poc_config",
+    }
+    assert all(
+        volume["driver_opts"]["type"] == "tmpfs" for volume in ci_compose["volumes"].values()
     )
-    pipeline_text = (ROOT / "ci/server/.gitlab-ci.yml").read_text(encoding="utf-8")
+    gateway = ci_compose["services"]["local-gateway"]
+    gateway_poc = yaml.safe_load((ROOT / "deploy/gateway-poc.yml").read_text())
+    assert gateway["image"] == gateway_poc["services"]["local-gateway"]["image"]
+    assert gateway["volumes"][0]["target"] == "/config"
+    assert gateway["volumes"][0]["read_only"] is True
+    keeper = ci_compose["services"]["ci-state-keeper"]
+    assert keeper["restart"] == "no"
+    assert len(keeper["volumes"]) == len(ci_compose["volumes"])
+    assert ci_compose["services"]["postgres"]["depends_on"] == {
+        "ci-state-keeper": {"condition": "service_started"}
+    }
+    platform = yaml.safe_load((ROOT / "deploy/compose.yml").read_text())["services"][
+        "nemo-platform"
+    ]
+    assert platform["environment"]["NMP_JOBS_DOCKER_OWNER_ID"] == (
+        "${GEONEMO_NEMO_JOBS_OWNER_ID:-}"
+    )
+
+
+def test_ci_has_quality_gates_and_main_only_deployment(ci_file) -> None:
+    pipeline_text = ci_file("ci/server/.gitlab-ci.yml").read_text(encoding="utf-8")
+    pipeline = yaml.safe_load(pipeline_text)
     assert pipeline["stages"] == [
         "validate",
         "package",
@@ -757,16 +800,13 @@ def test_ci_has_quality_gates_and_main_only_deployment() -> None:
     assert "contracts/tools/fetch_openapi_baseline.py" in pipeline_text
     assert (
         "ci/download_verified_artifact.py"
-        in (ROOT / "ci/server/python-env.sh").read_text()
+        in ci_file("ci/server/python-env.sh").read_text()
     )
     api_jobs = {name: job for name, job in pipeline.items() if name != "pipeline_contract"}
     assert "apt-get update" not in yaml.safe_dump(api_jobs)
     assert "deploy/disposable/compose.yml" in pipeline_text
     assert "wait_for_litellm_key" not in pipeline_text
     assert "LITELLM_SALT_KEY" not in pipeline_text
-    compose_text = _stack_text()
-    assert "LITELLM_SALT_KEY" not in compose_text
-    assert "minio" not in compose_text.lower()
     smoke_script = pipeline["container_smoke"]["script"][0]
     assert "/api/health" in smoke_script
     assert "/api/auth/" not in smoke_script
@@ -774,39 +814,7 @@ def test_ci_has_quality_gates_and_main_only_deployment() -> None:
     postgres_ready_index = smoke_script.index("wait_for_postgres", restart_index)
     assert restart_index < postgres_ready_index
     assert "compose restart litellm" not in smoke_script
-    ci_compose = yaml.safe_load((ROOT / "deploy/disposable/compose.yml").read_text())
-    assert set(ci_compose["volumes"]) == {
-        "postgres_data",
-        "phoenix_data",
-        "services_state",
-        "collection_assets",
-        "health_data",
-        "gkb_data",
-        "media_data",
-        "nemo_jobs_data",
-        "gateway_poc_config",
-    }
-    assert all(
-        volume["driver_opts"]["type"] == "tmpfs" for volume in ci_compose["volumes"].values()
-    )
-    gateway = ci_compose["services"]["local-gateway"]
-    gateway_poc = yaml.safe_load((ROOT / "deploy/gateway-poc.yml").read_text())
-    assert gateway["image"] == gateway_poc["services"]["local-gateway"]["image"]
-    assert gateway["volumes"][0]["target"] == "/config"
-    assert gateway["volumes"][0]["read_only"] is True
     assert 'docker cp deploy/configs/gateway-poc.yaml "$volume_anchor:' in smoke_script
-    keeper = ci_compose["services"]["ci-state-keeper"]
-    assert keeper["restart"] == "no"
-    assert len(keeper["volumes"]) == len(ci_compose["volumes"])
-    assert ci_compose["services"]["postgres"]["depends_on"] == {
-        "ci-state-keeper": {"condition": "service_started"}
-    }
-    platform = yaml.safe_load((ROOT / "deploy/compose.yml").read_text())["services"][
-        "nemo-platform"
-    ]
-    assert platform["environment"]["NMP_JOBS_DOCKER_OWNER_ID"] == (
-        "${GEONEMO_NEMO_JOBS_OWNER_ID:-}"
-    )
     assert 'export GEONEMO_NEMO_JOBS_OWNER_ID="$COMPOSE_PROJECT_NAME"' in smoke_script
     assert (
         'export GEONEMO_NEMO_DEPLOYMENTS_RESOURCE_SCOPE="${COMPOSE_PROJECT_NAME}-agents"'
@@ -837,7 +845,7 @@ def test_ci_has_quality_gates_and_main_only_deployment() -> None:
     # The server and every part it mounts, from the workspace at the repository root.
     assert (
         "uv sync --locked --all-packages --extra dev"
-        in (ROOT / "ci/server/python-env.sh").read_text()
+        in ci_file("ci/server/python-env.sh").read_text()
     )
     assert pipeline["deploy_services"]["tags"] == ["gpu-deploy"]
     assert pipeline["deploy_services"]["environment"]["name"] == "production"
@@ -848,9 +856,9 @@ def test_ci_has_quality_gates_and_main_only_deployment() -> None:
     assert "client/pyproject.toml" in publish_script
 
 
-def test_ci_smoke_rehearses_boot_persistence_and_recovery_contracts() -> None:
+def test_ci_smoke_rehearses_boot_persistence_and_recovery_contracts(ci_file) -> None:
     pipeline = yaml.safe_load(
-        (ROOT / "ci/server/.gitlab-ci.yml").read_text(encoding="utf-8")
+        ci_file("ci/server/.gitlab-ci.yml").read_text(encoding="utf-8")
     )
     smoke = pipeline["container_smoke"]["script"][0]
 
