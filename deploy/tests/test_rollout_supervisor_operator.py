@@ -298,10 +298,10 @@ def test_host_api_and_routes_owner_before_operator(monkeypatch, bad):
         m.supervise(["/approved/worker"], operator=True)
 
 
-def test_maintenance_ci_is_manual_protected_and_waits_for_complete_delivery():
+def test_maintenance_ci_is_manual_protected_and_waits_for_complete_delivery(ci_file):
     import yaml
 
-    component = yaml.safe_load((ROOT / "ci/server/.gitlab-ci.yml").read_text())
+    component = yaml.safe_load(ci_file("ci/server/.gitlab-ci.yml").read_text())
     job = component["retrieval_maintenance"]
     assert job["tags"] == ["gpu-deploy"] and job["interruptible"] is False
     assert job["resource_group"] == component["deploy_services"]["resource_group"]
@@ -323,7 +323,7 @@ def test_maintenance_ci_is_manual_protected_and_waits_for_complete_delivery():
         '--operator-manifest-sha256 "$GEONEMO_RETRIEVAL_OPERATOR_MANIFEST_SHA256" '
         '--operator-worker-source "$GEONEMO_RETRIEVAL_OPERATOR_WORKER"'
     ]
-    generated = yaml.safe_load((ROOT / "ci/pipelines/server.yml").read_text())[
+    generated = yaml.safe_load(ci_file("ci/pipelines/server.yml").read_text())[
         "server:retrieval_maintenance"
     ]
     needs = {entry if isinstance(entry, str) else entry["job"] for entry in generated["needs"]}
@@ -338,10 +338,10 @@ def test_maintenance_ci_is_manual_protected_and_waits_for_complete_delivery():
     )
 
 
-def test_maintenance_pipeline_cannot_queue_deployment_or_dependent_cleanup():
+def test_maintenance_pipeline_cannot_queue_deployment_or_dependent_cleanup(ci_file):
     import yaml
 
-    component = yaml.safe_load((ROOT / "ci/server/.gitlab-ci.yml").read_text())
+    component = yaml.safe_load(ci_file("ci/server/.gitlab-ci.yml").read_text())
     never = {"if": '$GEONEMO_RUN_RETRIEVAL_MAINTENANCE == "1"', "when": "never"}
     normal = {"if": '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'}
     for name in ("deploy_services", "cleanup_deployed_images"):
@@ -351,9 +351,9 @@ def test_maintenance_pipeline_cannot_queue_deployment_or_dependent_cleanup():
 
     # The NeMo agents' pipeline is rendered only while that part is here (section 2.7).
     agents_here = not missing("reference/orchestration/nemo")
-    jobs = yaml.safe_load((ROOT / "ci/pipelines/server.yml").read_text())
+    jobs = yaml.safe_load(ci_file("ci/pipelines/server.yml").read_text())
     if agents_here:
-        jobs |= yaml.safe_load((ROOT / "ci/pipelines/nemo.yml").read_text())
+        jobs |= yaml.safe_load(ci_file("ci/pipelines/nemo.yml").read_text())
     assert jobs["server:deploy_services"]["rules"][0] == never
     consumers = []
     for name, job in jobs.items():
@@ -385,10 +385,10 @@ def test_maintenance_pipeline_cannot_queue_deployment_or_dependent_cleanup():
     )
 
 
-def test_maintenance_authenticates_registry_without_exposing_password():
+def test_maintenance_authenticates_registry_without_exposing_password(ci_file):
     import yaml
 
-    component = yaml.safe_load((ROOT / "ci/server/.gitlab-ci.yml").read_text())
+    component = yaml.safe_load(ci_file("ci/server/.gitlab-ci.yml").read_text())
     login = (
         'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" '
         '--password-stdin "$CI_REGISTRY"'

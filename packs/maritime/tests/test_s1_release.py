@@ -326,12 +326,12 @@ def test_all_result_pages_require_complete_stable_unique_results():
         module.exact_pages(client, "run-1")
 
 
-def test_release_ci_is_automatic_on_protected_tags_and_never_publishes_credentials():
+def test_release_ci_is_automatic_on_protected_tags_and_never_publishes_credentials(ci_file):
     import yaml
 
     # The S1 jobs are this pack's, in its ci/server.yml; deployment is the server's.
-    ci = yaml.safe_load((ROOT / "ci/server/.gitlab-ci.yml").read_text())
-    ci |= yaml.safe_load((ROOT / "packs/maritime/ci/server.yml").read_text())
+    ci = yaml.safe_load(ci_file("ci/server/.gitlab-ci.yml").read_text())
+    ci |= yaml.safe_load(ci_file("packs/maritime/ci/server.yml").read_text())
     assert ci["deploy_services"]["rules"][-1] == {
         "if": '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"',
     }
@@ -1089,11 +1089,11 @@ def test_s1_worker_promotion_cli_writes_private_evidence(monkeypatch, tmp_path):
     assert output.stat().st_mode & 0o077 == 0
 
 
-def test_s1_worker_promotion_ci_is_manual_on_protected_main_and_never_deploys():
+def test_s1_worker_promotion_ci_is_manual_on_protected_main_and_never_deploys(ci_file):
     import yaml
 
-    ci = yaml.safe_load((ROOT / "ci/server/.gitlab-ci.yml").read_text())
-    ci |= yaml.safe_load((ROOT / "packs/maritime/ci/server.yml").read_text())
+    ci = yaml.safe_load(ci_file("ci/server/.gitlab-ci.yml").read_text())
+    ci |= yaml.safe_load(ci_file("packs/maritime/ci/server.yml").read_text())
     job = ci["s1_worker_promote"]
     assert job["rules"] == [
         {

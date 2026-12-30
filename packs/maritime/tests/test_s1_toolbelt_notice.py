@@ -19,6 +19,9 @@ def test_s1_toolbelt_notice_matches_pinned_source_and_image_checks():
     dockerfile = (ROOT / "packs/maritime/images/s1.Dockerfile").read_text()
     assert f"COPY {LICENSE} {IMAGE_LICENSE}" in dockerfile
     assert DIGEST in dockerfile
-    pipeline = (ROOT / "ci/pipelines/server.yml").read_text()
+
+
+def test_s1_ci_verifies_toolbelt_notice(ci_file):
+    pipeline = ci_file("ci/pipelines/server.yml").read_text()
     assert f"{DIGEST}  {IMAGE_LICENSE}" in pipeline
     assert "--runtime=runc --env NVIDIA_VISIBLE_DEVICES=void --network none --read-only" in pipeline
