@@ -708,7 +708,7 @@ def test_every_authenticated_account_can_use_gpu_switches_when_enabled(system):
     )
 
 
-def test_initial_registry_excludes_reviewed_retrieval_models_without_guessing_inference_hub(system):
+def test_initial_registry_limits_reviewed_model_capabilities_to_nvidia_build():
     import yaml
 
     raw = yaml.safe_load(Path("deploy/configs/inference-gateways.yaml").read_text())
@@ -720,7 +720,8 @@ def test_initial_registry_excludes_reviewed_retrieval_models_without_guessing_in
         ]
         is False
     )
-    assert not gateways["nvidia-inference"].model_capabilities
+    reviewed = {key for key, gateway in gateways.items() if gateway.model_capabilities}
+    assert reviewed == {"nvidia-build"}
 
 
 def test_an_expired_personal_token_is_listed_for_thirty_days(system):

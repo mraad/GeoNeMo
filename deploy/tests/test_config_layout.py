@@ -36,12 +36,8 @@ SERVER_DOCKERFILE = ROOT / "deploy/images/server.Dockerfile"
 PLATFORM_DOCKERFILE = ROOT / "deploy/images/nemo-platform/Dockerfile"
 GATEWAY_DOCKERFILE = ROOT / "packs/clay/images/gateway.Dockerfile"
 
-# /app/configs in the server image before the split, file name -> SHA-256. A reviewed config
-# change updates its digest here in the same change. Adding the SPDX header to the YAML
-# files changed their digests. A later approval covered the agent runtime
-# without the NeMo Agent Toolkit plumbing in agent-inference-transport.json. The name
-# GeoNeMo was added to admin.env.example's comments. Another approval covered the agent runtime that requires
-# GEONEMO_SERVICES_URL.
+# Pin the server image's /app/configs files by SHA-256. Update each digest
+# alongside the reviewed config change.
 IMAGE_CONFIGS = {
     "admin.env.example": "eab2e9c75e68ed3764041cabf2f5630894f9479d98cdba5e1c7dff7c79175cd8",
     "agent-inference-transport.json": (
@@ -53,11 +49,11 @@ IMAGE_CONFIGS = {
     ),
     # Reviewed change (#91, P114): records the removed collection-workflow routes.
     "direct-inference-api-transition.json": (
-        "f4f3cfaaecac0b95a5df758241108ecc300f3e8ca238de9a9d3869a081ccc69f"
+        "478df7d7cbbfd05ef86b54765c6e9b67ec5fedda8db2eb35518a857e0055ab9d"
     ),
     "embedding-models.yaml": "4894ffba8275b3b64939a39e69b8268021866832660ae4c13482153123de6365",
     "gateway-poc.yaml": "ee41c92bf0297ee6c0ec5a5fcfc5d00c5485cda33acd202303a876337f732bae",
-    "inference-gateways.yaml": "2eccf49893feb8fa2f2561e18bc419a78d1dd4eaf79f33ba0a939590ed05aa5b",
+    "inference-gateways.yaml": "94da0e01b4bebcff6fc49c151fcf41f93f029e553c1444937e511487278b6883",
     "mcp-production-scope.json": (
         "9b3e4c2ac0deb6efe08820fc2295a9db5d2e20736a5bc8f5bedb7300e0487028"
     ),
@@ -335,7 +331,6 @@ def test_each_config_loads_through_its_reader(
             "local-clay",
             "local-embeddings",
             "nvidia-build",
-            "nvidia-inference",
         }
     elif name == "mcp-production-scope.json":
         from geonemo.mcp.scope import ToolScope
