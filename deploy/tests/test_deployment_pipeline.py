@@ -597,7 +597,10 @@ def _deployment_script(tmp_path: Path) -> Path:
         (tmp_path / overlay).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / overlay, tmp_path / overlay)
     script.write_text(
-        source.replace("MEDIA_ROOT=${GEONEMO_PRODUCTION_MEDIA_ROOT:-/storage}\n", f"MEDIA_ROOT={shlex.quote(str(media_root))}\n"),
+        source.replace(
+            "MEDIA_ROOT=${GEONEMO_PRODUCTION_MEDIA_ROOT:-/storage}\n",
+            f"MEDIA_ROOT={shlex.quote(str(media_root))}\n",
+        ),
         encoding="utf-8",
     )
     return script

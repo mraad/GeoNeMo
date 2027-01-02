@@ -70,9 +70,11 @@ def test_native_radiometry_is_applied_before_bilinear_interpolation():
     sampled = sample_band(native[0], Affine(1, 0, 0, 0, -1, 0), target)
     assert float(sampled[0, 0].get()) == pytest.approx(250.5)
     # Clipping after interpolation would have produced 0/1, losing this signal.
-    nodata_target = Affine(0.001, 0, 0.9995, 0, -0.001, -0.4995)
-    invalid = sample_band(native[0], Affine(1, 0, 0, 0, -1, 0), nodata_target)
-    assert float(invalid[0, 0].get()) == 0
+    # GDAL 3.8.4 drops the zero neighbor at x=1, but rejects a mapped zero at x=0.5.
+    for x, expected in [(0.9995, 1), (0.4995, 0)]:
+        target = Affine(0.001, 0, x, 0, -0.001, -0.4995)
+        sampled = sample_band(native[0], Affine(1, 0, 0, 0, -1, 0), target)
+        assert float(sampled[0, 0].get()) == expected
 
 
 @pytest.mark.usefixtures("cuda_stream")
@@ -118,20 +120,19 @@ def test_sampling_matches_gdal_physical_image_boundaries(case, deferred):
 
 @pytest.mark.usefixtures("cuda_stream")
 @pytest.mark.parametrize("deferred", [False, True], ids=["immediate", "deferred"])
-def test_sampling_keeps_strict_nodata_at_physical_edges(deferred):
-    """Merge tier: nodata invalidates every positive-weight contributor, without renormalizing."""
+def test_sampling_matches_gdal_nodata_at_physical_edges(deferred):
+    """GDAL 3.8.4 Warp with bilinear resampling, srcNodata=dstNodata=0 and errorThreshold=0."""
     cp = require_gpu_raster()
-    case = next(case for case in bilinear_edge_cases() if case["name"] == "upsample_2x2")
-    source = np.array(case["source"], dtype=np.float32).reshape(case["source_shape"])
-    source[0, 0] = 0
-    expected = np.array(case["values"], dtype=np.float32).reshape(case["destination_shape"])
-    # This source center contributes only where both mapped corner coordinates are below 1.5.
-    rows, cols = np.indices(expected.shape)
-    contributes = ((cols + 0.5) * 0.5 < 1.5) & ((rows + 0.5) * 0.5 < 1.5)
-    expected[contributes] = 0
+    source = cp.array([[0, 20], [30, 40]], dtype=cp.float32)
+    expected = [
+        [0, 0, 20, 20],
+        [0, 0, 25.384614944458008, 25],
+        [30, 31.538461685180664, 34, 35],
+        [30, 32.5, 37.5, 40],
+    ]
     with ExitStack() as pending:
         actual = sample_band(
-            cp.asarray(source), Affine.identity(), Affine.scale(0.5), 4, pending=pending if deferred else None
+            source, Affine.identity(), Affine.scale(0.5), 4, pending=pending if deferred else None
         )
     np.testing.assert_array_equal(actual.get(), expected)
 
